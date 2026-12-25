@@ -15,11 +15,16 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("moonrise_data", MODE_PRIVATE) }
     private val rewards = mutableListOf<Pair<String, Double>>()
     private val history = mutableListOf<JSONObject>()
+    private val artifactHistory = mutableListOf<JSONObject>()
     private lateinit var summary: TextView
     private lateinit var rewardSpinner: Spinner
     private lateinit var historyBox: LinearLayout
     private lateinit var nameInput: EditText
     private lateinit var rateInput: EditText
+    private lateinit var forgingSpinner: Spinner
+    private lateinit var attemptsInput: EditText
+    private lateinit var artifactSummary: TextView
+    private lateinit var artifactHistoryBox: LinearLayout
     private val bg = Color.rgb(16, 18, 31)
     private val panel = Color.rgb(31, 35, 56)
     private val gold = Color.rgb(245, 190, 83)
@@ -43,6 +48,8 @@ class MainActivity : Activity() {
             }
             val h = JSONArray(prefs.getString("history", "[]"))
             for (i in 0 until h.length()) history.add(h.getJSONObject(i))
+            val ah = JSONArray(prefs.getString("artifact_history", "[]"))
+            for (i in 0 until ah.length()) artifactHistory.add(ah.getJSONObject(i))
         } catch (_: Exception) {}
     }
 
@@ -51,7 +58,10 @@ class MainActivity : Activity() {
         rewards.forEach { r.put(JSONObject().put("name", it.first).put("rate", it.second)) }
         val h = JSONArray()
         history.forEach { h.put(it) }
-        prefs.edit().putString("rewards", r.toString()).putString("history", h.toString()).apply()
+        val ah = JSONArray()
+        artifactHistory.forEach { ah.put(it) }
+        prefs.edit().putString("rewards", r.toString()).putString("history", h.toString())
+            .putString("artifact_history", ah.toString()).apply()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -81,7 +91,7 @@ class MainActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
         root.addView(text("🌙 MOONRISE", 25f, gold, true))
-        root.addView(text("CHEST ANALYZER  •  VERSION 1.0", 12f, muted, true))
+        root.addView(text("CHEST ANALYZER  •  S-RARITY EDITION", 12f, muted, true))
         root.addView(text("Track real openings. Understand the odds. No game modification.", 13f, muted))
 
         val stats = card()
@@ -104,8 +114,34 @@ class MainActivity : Activity() {
         manage.addView(nameInput)
         manage.addView(rateInput)
         manage.addView(button("ADD / UPDATE REWARD") { addReward() })
-        manage.addView(text("Note: the supplied rates total 56%. The remaining 44% is initially assigned to “Other / unlisted”. Edit these rates to match the in-game chest exactly.", 12f, muted))
+        manage.addView(text("The supplied chest rates total 56%. The remaining 44% is initially assigned to Other / unlisted.", 12f, muted))
         root.addView(manage)
+
+        val artifacts = card()
+        artifacts.addView(text("✦ S-RARITY ARTIFACT HUNTER", 16f, gold, true))
+        artifacts.addView(text("Forging probabilities from your in-game reference screenshot.", 12f, muted))
+        forgingSpinner = Spinner(this)
+        val methods = listOf(
+            "Traditional Forging — 0.3% S",
+            "Exclusive Forging — 2% S",
+            "B+ Parchment Forging — 14.5% S",
+            "A+ Parchment Forging — 37.5% S"
+        )
+        forgingSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, methods)
+        artifacts.addView(forgingSpinner)
+        attemptsInput = EditText(this).apply {
+            hint = "Number of forging attempts (e.g. 100)"
+            setHintTextColor(muted); setTextColor(white); inputType = 2
+        }
+        artifacts.addView(attemptsInput)
+        artifactSummary = text("Enter attempts to calculate your chance of at least one S artifact.", 14f)
+        artifacts.addView(artifactSummary)
+        artifacts.addView(button("CALCULATE S-RARITY ODDS") { calculateArtifactOdds() })
+        artifacts.addView(button("✦ RECORD S-RARITY ARTIFACT") { recordSArtifact() })
+        artifacts.addView(text("S-RARITY FINDS", 14f, gold, true))
+        artifactHistoryBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        artifacts.addView(artifactHistoryBox)
+        root.addView(artifacts)
 
         val hist = card()
         hist.addView(text("OPENING HISTORY", 15f, gold, true))
@@ -117,7 +153,7 @@ class MainActivity : Activity() {
             refresh()
         })
         root.addView(hist)
-        root.addView(text("Important: this app records and analyses results only. It cannot see inside the game, predict the next server-side random result, or force a rare drop. Each opening may be independent.", 12f, muted))
+        root.addView(text("Important: this app records and analyses results only. It cannot see inside the game, predict the next server-side random result, or force a rare drop. Probability calculations assume independent attempts.", 12f, muted))
     }
 
     private fun recordOpening() {
@@ -130,7 +166,7 @@ class MainActivity : Activity() {
             .put("time", SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date())))
         saveData()
         refresh()
-        Toast.makeText(this, "Opening recorded: ${selected.first}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (isSRarity(selected.first)) "✦ S-RARITY FOUND!" else "Opening recorded: \${selected.first}", Toast.LENGTH_SHORT).show()
     }
 
     private fun addReward() {
@@ -148,27 +184,70 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    private fun isSRarity(name: String): Boolean {
+        val n = name.trim().lowercase(Locale.ROOT)
+        return n == "s" || n.contains("s rarity") || n.contains("s-rarity") ||
+            n.contains("rarity s") || n.contains("s-rank")
+    }
+
+    private fun sRateForMethod(index: Int): Double = when (index) {
+        1 -> 2.0
+        2 -> 14.5
+        3 -> 37.5
+        else -> 0.3
+    }
+
+    private fun calculateArtifactOdds() {
+        val attempts = attemptsInput.text.toString().toIntOrNull()
+        if (attempts == null || attempts < 1) {
+            Toast.makeText(this, "Enter at least 1 attempt", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val p = sRateForMethod(forgingSpinner.selectedItemPosition) / 100.0
+        val chance = (1.0 - (1.0 - p).pow(attempts)) * 100.0
+        val expected = attempts * p
+        artifactSummary.text = "S-rarity chance in $attempts attempts: \${"%.2f".format(Locale.getDefault(), chance)}%\\nExpected S artifacts: \${"%.2f".format(Locale.getDefault(), expected)}\\nSingle-attempt S chance: \${p * 100}%"
+    }
+
+    private fun recordSArtifact() {
+        val method = forgingSpinner.selectedItem?.toString()?.substringBefore(" —") ?: "Unknown forging"
+        artifactHistory.add(0, JSONObject()
+            .put("name", "S rarity artifact")
+            .put("method", method)
+            .put("time", SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date())))
+        saveData()
+        refresh()
+        Toast.makeText(this, "✦ S-RARITY ARTIFACT RECORDED!", Toast.LENGTH_LONG).show()
+    }
+
     private fun refresh() {
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, rewards.map { "${it.first}  •  ${it.second}%" })
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, rewards.map { "\${it.first}  •  \${it.second}%" })
         rewardSpinner.adapter = adapter
         val total = history.size
-        val lines = StringBuilder("Total openings recorded: $total\n")
+        val lines = StringBuilder("Total openings recorded: $total\\n")
         rewards.forEach { (name, rate) ->
             val count = history.count { it.optString("name") == name }
             val actual = if (total == 0) 0.0 else count * 100.0 / total
-            lines.append("\n$name — expected ${"%.1f".format(rate)}% | observed ${"%.1f".format(actual)}% ($count)")
+            lines.append("\\n$name — expected \${"%.1f".format(rate)}% | observed \${"%.1f".format(actual)}% ($count)")
         }
         val rare = rewards.minByOrNull { it.second }
         if (rare != null) {
             val p = rare.second / 100.0
             val chance = if (p <= 0) 0.0 else (1.0 - (1.0 - p).pow(total)) * 100.0
-            lines.append("\n\nChance of ≥1 ${rare.first} in $total independent openings: ${"%.1f".format(chance)}%")
+            lines.append("\\n\\nChance of ≥1 \${rare.first} in $total independent openings: \${"%.1f".format(chance)}%")
         }
         summary.text = lines.toString()
         historyBox.removeAllViews()
         if (history.isEmpty()) historyBox.addView(text("No openings recorded yet.", 13f, muted))
         history.take(40).forEach { item ->
-            historyBox.addView(text("• ${item.optString("name")}  (${item.optDouble("rate")}%)\n  ${item.optString("time")}", 13f, white))
+            val name = item.optString("name")
+            val s = isSRarity(name)
+            historyBox.addView(text("\${if (s) "✦ S-RARITY FOUND! " else "• "}$name  (\${item.optDouble("rate")}%)\\n  \${item.optString("time")}", 13f, if (s) gold else white, s))
+        }
+        artifactHistoryBox.removeAllViews()
+        if (artifactHistory.isEmpty()) artifactHistoryBox.addView(text("No S-rarity artifacts recorded yet.", 12f, muted))
+        artifactHistory.take(30).forEach { item ->
+            artifactHistoryBox.addView(text("✦ S-RARITY FOUND — \${item.optString("method")}\\n  \${item.optString("time")}", 13f, gold, true))
         }
     }
 }
