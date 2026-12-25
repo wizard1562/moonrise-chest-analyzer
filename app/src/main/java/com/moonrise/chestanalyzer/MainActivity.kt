@@ -166,7 +166,7 @@ class MainActivity : Activity() {
             .put("time", SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date())))
         saveData()
         refresh()
-        Toast.makeText(this, if (isSRarity(selected.first)) "✦ S-RARITY FOUND!" else "Opening recorded: \${selected.first}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (isSRarity(selected.first)) "✦ S-RARITY FOUND!" else "Opening recorded: ${selected.first}", Toast.LENGTH_SHORT).show()
     }
 
     private fun addReward() {
@@ -206,7 +206,7 @@ class MainActivity : Activity() {
         val p = sRateForMethod(forgingSpinner.selectedItemPosition) / 100.0
         val chance = (1.0 - (1.0 - p).pow(attempts)) * 100.0
         val expected = attempts * p
-        artifactSummary.text = "S-rarity chance in $attempts attempts: \${"%.2f".format(Locale.getDefault(), chance)}%\\nExpected S artifacts: \${"%.2f".format(Locale.getDefault(), expected)}\\nSingle-attempt S chance: \${p * 100}%"
+        artifactSummary.text = "S-rarity chance in $attempts attempts: ${"%.2f".format(Locale.getDefault(), chance)}%\\nExpected S artifacts: ${"%.2f".format(Locale.getDefault(), expected)}\\nSingle-attempt S chance: ${p * 100}%"
     }
 
     private fun recordSArtifact() {
@@ -221,20 +221,20 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, rewards.map { "\${it.first}  •  \${it.second}%" })
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, rewards.map { "${it.first}  •  ${it.second}%" })
         rewardSpinner.adapter = adapter
         val total = history.size
         val lines = StringBuilder("Total openings recorded: $total\\n")
         rewards.forEach { (name, rate) ->
             val count = history.count { it.optString("name") == name }
             val actual = if (total == 0) 0.0 else count * 100.0 / total
-            lines.append("\\n$name — expected \${"%.1f".format(rate)}% | observed \${"%.1f".format(actual)}% ($count)")
+            lines.append("\\n$name — expected ${"%.1f".format(rate)}% | observed ${"%.1f".format(actual)}% ($count)")
         }
         val rare = rewards.minByOrNull { it.second }
         if (rare != null) {
             val p = rare.second / 100.0
             val chance = if (p <= 0) 0.0 else (1.0 - (1.0 - p).pow(total)) * 100.0
-            lines.append("\\n\\nChance of ≥1 \${rare.first} in $total independent openings: \${"%.1f".format(chance)}%")
+            lines.append("\\n\\nChance of ≥1 ${rare.first} in $total independent openings: ${"%.1f".format(chance)}%")
         }
         summary.text = lines.toString()
         historyBox.removeAllViews()
@@ -242,12 +242,12 @@ class MainActivity : Activity() {
         history.take(40).forEach { item ->
             val name = item.optString("name")
             val s = isSRarity(name)
-            historyBox.addView(text("\${if (s) "✦ S-RARITY FOUND! " else "• "}$name  (\${item.optDouble("rate")}%)\\n  \${item.optString("time")}", 13f, if (s) gold else white, s))
+            historyBox.addView(text("${if (s) "✦ S-RARITY FOUND! " else "• "}$name  (${item.optDouble("rate")}%)\\n  ${item.optString("time")}", 13f, if (s) gold else white, s))
         }
         artifactHistoryBox.removeAllViews()
         if (artifactHistory.isEmpty()) artifactHistoryBox.addView(text("No S-rarity artifacts recorded yet.", 12f, muted))
         artifactHistory.take(30).forEach { item ->
-            artifactHistoryBox.addView(text("✦ S-RARITY FOUND — \${item.optString("method")}\\n  \${item.optString("time")}", 13f, gold, true))
+            artifactHistoryBox.addView(text("✦ S-RARITY FOUND — ${item.optString("method")}\\n  ${item.optString("time")}", 13f, gold, true))
         }
     }
 }
